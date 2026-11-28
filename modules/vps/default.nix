@@ -10,6 +10,7 @@
     ./paperless.nix
     ./backup.nix
     ./gatus.nix
+    ./minecraft.nix
     ./updates.nix
     ./hardening.nix
   ];

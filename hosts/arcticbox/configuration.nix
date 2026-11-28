@@ -42,7 +42,33 @@
     blender
     davinci-resolve # needs the ROCm OpenCL ICD below on AMD
     opencode
+    # Dungeons, Dragons and Space Shuttles v1 = Minecraft 1.12.2 + Forge, which needs Java 8.
+    # Install the pack in Prism from CurseForge ("Dungeons, Dragons and Space Shuttles", v1).
+    (prismlauncher.override { jdks = [ jdk8 jdk25 ]; })
   ];
+
+  # Minecraft server for DD&SS v1. Unpack the CurseForge *server pack* into /srv/minecraft
+  # (owned by minecraft), accept eula.txt, then `sudo systemctl start minecraft`.
+  # Not started at boot. Reached from the VPS (mc.steiger.ing) over Tailscale only.
+  users.users.minecraft = {
+    isSystemUser = true;
+    group = "minecraft";
+    home = "/srv/minecraft";
+    createHome = true;
+  };
+  users.groups.minecraft = { };
+  networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 25565 ];
+  systemd.services.minecraft = {
+    description = "Minecraft (DD&SS v1, Forge 1.12.2)";
+    after = [ "network.target" ];
+    serviceConfig = {
+      User = "minecraft";
+      WorkingDirectory = "/srv/minecraft";
+      # Adjust the jar name to what the server pack ships (ls /srv/minecraft).
+      ExecStart = "${pkgs.bash}/bin/bash -c 'exec ${pkgs.jdk8}/bin/java -Xms4G -Xmx8G -jar forge*.jar nogui'";
+      Restart = "on-failure";
+    };
+  };
 
   # Local LLMs on the 7800 XT (16GB VRAM, gfx1101) via ROCm
   services.ollama = {
