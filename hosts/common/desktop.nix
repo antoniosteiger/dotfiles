@@ -171,6 +171,7 @@ in
     pulseaudio
     noctalia # desktop shell: launcher, bar, notifs, ...
     noctalia-greeter
+    bitwarden-desktop # password manager (Vaultwarden on the VPS as server)
     accountsservice # user avatar in lockscreen
     hyprpicker # color pipette
     imagemagick

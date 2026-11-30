@@ -42,6 +42,7 @@ in
   # Swap: a file on the LUKS-encrypted ext4 root (no repartitioning needed, and
   # it is encrypted for free). NixOS creates it on activation. Size is in MiB.
   swapDevices = [{ device = "/var/lib/swapfile"; size = 36 * 1024; }]; # >= RAM (32G) so hibernate always fits
+
   # Hibernate: resume from the swapfile. resume_offset is the file's first
   # physical extent (`filefrag -v /var/lib/swapfile`); it changes if the file is
   # ever recreated, so update it then.
@@ -81,6 +82,17 @@ in
   # 2026-11-17, which contains it. Remove the block once nixpkgs ships a linux-firmware
   # newer than 20261019; check with `journalctl -k -b | grep "GuC firmware"` (>= 70.83.0).
   nixpkgs.overlays = [
+    # Bitwarden Desktop keeps its vault key in memfd_secret by default, which blocks hibernate
+    # (https://github.com/bitwarden/clients/issues/21661). Start it with another key backend:
+    # "keyctl" (kernel keyring) or "mlock". Test with `cat /sys/power/disk` while it is unlocked.
+    (final: prev: {
+      bitwarden-desktop = prev.symlinkJoin {
+        name = "bitwarden-desktop-wrapped";
+        paths = [ prev.bitwarden-desktop ];
+        nativeBuildInputs = [ prev.makeWrapper ];
+        postBuild = "wrapProgram $out/bin/bitwarden --set SECURE_KEY_CONTAINER_BACKEND keyctl";
+      };
+    })
     (final: prev: {
       linux-firmware = prev.linux-firmware.overrideAttrs (old: {
         version = "20261019-unstable-2026-11-17";
