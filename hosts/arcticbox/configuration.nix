@@ -64,6 +64,10 @@ in
         runner.capacity = 1;
         runner.timeout = "3h";
         cache.enabled = false;
+        # One cargo target dir for all jobs and runs, so dependencies are not rebuilt every
+        # time. Safe with capacity 1 (never two cargo runs at once). Grows without limit:
+        # delete it when the disk fills up.
+        runner.envs.CARGO_TARGET_DIR = "/var/lib/gitea-runner/arcticbox/cargo-target";
       };
     };
   };
