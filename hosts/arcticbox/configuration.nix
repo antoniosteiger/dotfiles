@@ -6,6 +6,9 @@
   ...
 }:
 
+let
+  giteaRunnerEnable = true;
+in
 {
   imports = [
     ./hardware-configuration.nix
@@ -30,10 +33,49 @@
     htpasswdFile = config.sops.secrets."restic/server_htpasswd".path;
     repos.vps.passwordFile = config.sops.secrets."restic/vps_password".path;
   };
-  sops.secrets = lib.mkIf config.services.resticBackupServer.enable {
-    "restic/vps_password".owner = "restic";
-    "restic/server_htpasswd".owner = "restic";
+  sops.secrets = lib.mkMerge [
+    (lib.mkIf config.services.resticBackupServer.enable {
+      "restic/vps_password".owner = "restic";
+      "restic/server_htpasswd".owner = "restic";
+    })
+    (lib.mkIf giteaRunnerEnable {
+      "gitea/runner_env" = { }; # contents: TOKEN=<registration token>
+    })
+  ];
+
+  # Gitea Actions runner for the startup's self-hosted Gitea.
+  # Needs secrets/arcticbox.yaml (gitea.runner_env). Setup from scratch:
+  #  1. Gitea: Site/Org/Repo settings > Actions > Runners > Create new runner, copy the token.
+  #  2. sops secrets/arcticbox.yaml: add `gitea: { runner_env: "TOKEN=<token>" }`.
+  #  3. Set the instance URL below, flip giteaRunnerEnable = true, rebuild.
+  # Jobs run directly on the host (label ":host") as the module's unprivileged dynamic user,
+  # no Docker. Nix builds go through the nix daemon's sandbox. Do not add this user to
+  # trusted-users. Use `runs-on: nix-arcticbox` in workflows.
+  services.gitea-actions-runner = lib.mkIf giteaRunnerEnable {
+    package = pkgs.gitea-actions-runner;
+    instances.arcticbox = {
+      enable = true;
+      name = "arcticbox";
+      url = "https://gitea.duneo.io";
+      tokenFile = config.sops.secrets."gitea/runner_env".path;
+      labels = [ "nix-arcticbox:host" ];
+      hostPackages = with pkgs; [ bash coreutils curl gawk gitMinimal gnused nodejs wget nix perl ];
+      settings = {
+        runner.capacity = 1;
+        runner.timeout = "3h";
+        cache.enabled = false;
+      };
+    };
   };
+
+  # systemd mounts a DynamicUser's state dir noexec, which breaks cargo build scripts and any
+  # other binary a job builds inside the workspace.
+  systemd.services.gitea-runner-arcticbox = lib.mkIf giteaRunnerEnable {
+    serviceConfig.ExecPaths = [ "/var/lib/private/gitea-runner" ];
+  };
+
+  # Compressed swap in RAM, used before the NVMe swap partition (higher priority).
+  zramSwap.enable = true;
 
   # Desktop-specific: No power management needed
   powerManagement.enable = false;
