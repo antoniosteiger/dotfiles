@@ -84,14 +84,24 @@ in
     blender
     davinci-resolve # needs the ROCm OpenCL ICD below on AMD
     opencode
+    bitwarden-desktop
+    (writeShellScriptBin "mc-cmd" ''echo "$*" > /run/minecraft.stdin'') # Minecraft console
     # Dungeons, Dragons and Space Shuttles v1 = Minecraft 1.12.2 + Forge, which needs Java 8.
     # Install the pack in Prism from CurseForge ("Dungeons, Dragons and Space Shuttles", v1).
     (prismlauncher.override { jdks = [ jdk8 jdk25 ]; })
   ];
 
+  # Bitwarden's SSH agent replaces the stock ssh-agent (keys live in the vault). Enable it in
+  # the app: Settings > SSH agent. Its socket is ~/.bitwarden-ssh-agent.sock.
+  programs.ssh.startAgent = lib.mkForce false;
+  programs.ssh.extraConfig = ''
+    IdentityAgent ~/.bitwarden-ssh-agent.sock
+  '';
+  environment.sessionVariables.SSH_AUTH_SOCK = "$HOME/.bitwarden-ssh-agent.sock";
+
   # Minecraft server for DD&SS v1. Unpack the CurseForge *server pack* into /srv/minecraft
   # (owned by minecraft), accept eula.txt, then `sudo systemctl start minecraft`.
-  # Not started at boot. Reached from the VPS (mc.steiger.ing) over Tailscale only.
+  # Starts at boot. Reached from the VPS (mc.steiger.ing) over Tailscale only.
   users.users.minecraft = {
     isSystemUser = true;
     group = "minecraft";
@@ -100,14 +110,31 @@ in
   };
   users.groups.minecraft = { };
   networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 25565 ];
+  # Console input: `mc-cmd op SomeName`, `mc-cmd say hi`, `mc-cmd stop`. Output is in the journal.
+  systemd.sockets.minecraft = {
+    socketConfig = {
+      ListenFIFO = "/run/minecraft.stdin";
+      SocketMode = "0660";
+      SocketUser = "minecraft";
+      SocketGroup = "minecraft";
+      RemoveOnStop = true;
+      FlushPending = true;
+    };
+  };
+  users.users.toni.extraGroups = [ "minecraft" ];
   systemd.services.minecraft = {
     description = "Minecraft (DD&SS v1, Forge 1.12.2)";
+    wantedBy = [ "multi-user.target" ]; # start at boot
     after = [ "network.target" ];
+    requires = [ "minecraft.socket" ]; # the console FIFO must exist (StandardInput=socket)
     serviceConfig = {
       User = "minecraft";
       WorkingDirectory = "/srv/minecraft";
       # Adjust the jar name to what the server pack ships (ls /srv/minecraft).
-      ExecStart = "${pkgs.bash}/bin/bash -c 'exec ${pkgs.jdk8}/bin/java -Xms4G -Xmx8G -jar forge*.jar nogui'";
+      ExecStart = "${pkgs.bash}/bin/bash -c 'exec ${pkgs.jdk8}/bin/java -Xms2G -Xmx12G -jar forge*.jar nogui'";
+      StandardInput = "socket"; # console: see minecraft.socket / `mc-cmd`
+      StandardOutput = "journal";
+      StandardError = "journal";
       Restart = "on-failure";
     };
   };
