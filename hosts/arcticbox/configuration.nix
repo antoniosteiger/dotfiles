@@ -59,7 +59,7 @@ in
       url = "https://gitea.duneo.io";
       tokenFile = config.sops.secrets."gitea/runner_env".path;
       labels = [ "nix-arcticbox:host" ];
-      hostPackages = with pkgs; [ bash coreutils curl gawk gitMinimal gnused nodejs wget nix perl ];
+      hostPackages = with pkgs; [ bash coreutils curl gawk gitMinimal gnused nodejs wget nix ];
       settings = {
         runner.capacity = 1;
         runner.timeout = "3h";
