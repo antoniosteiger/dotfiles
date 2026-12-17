@@ -66,7 +66,7 @@ in
         cache.enabled = false;
         # One cargo target dir for all jobs and runs, so dependencies are not rebuilt every
         # time. Safe with capacity 1 (never two cargo runs at once). Cargo never cleans it,
-        # so the timer below wipes it once a week.
+        # so the timer below wipes it every day.
         runner.envs.CARGO_TARGET_DIR = "/var/lib/gitea-runner/arcticbox/cargo-target";
       };
     };
@@ -78,13 +78,13 @@ in
     serviceConfig.ExecPaths = [ "/var/lib/private/gitea-runner" ];
   };
 
-  # Weekly wipe of the shared cargo target dir (it reached 158G in a day without one). The
+  # Daily wipe of the shared cargo target dir (it reached 158G in a day without one). The
   # next CI run after it is a cold build. A job running at that moment fails and needs a rerun.
   systemd.services.gitea-runner-cargo-target-wipe = lib.mkIf giteaRunnerEnable {
     description = "Wipe the Gitea runner's cargo target dir";
     serviceConfig.Type = "oneshot";
     script = "rm -rf /var/lib/private/gitea-runner/arcticbox/cargo-target";
-    startAt = "Sun 04:00";
+    startAt = "*-*-* 04:00:00";
   };
 
   # Compressed swap in RAM, used before the NVMe swap partition (higher priority).
