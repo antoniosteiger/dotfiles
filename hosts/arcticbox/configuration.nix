@@ -59,7 +59,7 @@ in
       url = "https://gitea.duneo.io";
       tokenFile = config.sops.secrets."gitea/runner_env".path;
       labels = [ "nix-arcticbox:host" ];
-      hostPackages = with pkgs; [ bash coreutils curl gawk gitMinimal gnused nodejs wget nix ];
+      hostPackages = with pkgs; [ bash coreutils curl gawk gitMinimal gnused nodejs wget nix openssh ];
       settings = {
         runner.capacity = 1;
         runner.timeout = "3h";
@@ -107,9 +107,28 @@ in
   # Bitwarden's SSH agent replaces the stock ssh-agent (keys live in the vault). Enable it in
   # the app: Settings > SSH agent. Its socket is ~/.bitwarden-ssh-agent.sock.
   programs.ssh.startAgent = lib.mkForce false;
+  # The first value ssh finds wins: runner jobs keep the agent they start themselves (the DUNEO
+  # site deploy loads its key from a Gitea secret into one, website/site .gitea/workflows/).
   programs.ssh.extraConfig = ''
+    Match localuser gitea-runner-arcticbox
+      IdentityAgent SSH_AUTH_SOCK
+    Match all
     IdentityAgent ~/.bitwarden-ssh-agent.sock
+
+    Host prod-public-web
+      HostName 212.132.83.198
   '';
+  # DUNEO: the web server (deploys) and Gitea (the site's git dependencies over SSH).
+  programs.ssh.knownHosts = {
+    duneo-prod-public-web = {
+      hostNames = [ "prod-public-web" "212.132.83.198" ];
+      publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILrdUh/S2Ifwkty/ROzUpubkrtFL2mzMuOfPXhxZIh8M";
+    };
+    duneo-gitea = {
+      hostNames = [ "gitea.duneo.io" ];
+      publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG4hhyOJiulPwlE1nz3LK5mg3tj+G2qNry9ptkw23y9K";
+    };
+  };
   environment.sessionVariables.SSH_AUTH_SOCK = "$HOME/.bitwarden-ssh-agent.sock";
 
   # Minecraft server for DD&SS v1. Unpack the CurseForge *server pack* into /srv/minecraft
