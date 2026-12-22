@@ -8,6 +8,7 @@
 
 let
   giteaRunnerEnable = true;
+  giteaRunnerPackages = with pkgs; [ bash coreutils curl gawk gitMinimal gnused nodejs wget nix openssh ];
 in
 {
   imports = [
@@ -40,6 +41,7 @@ in
     })
     (lib.mkIf giteaRunnerEnable {
       "gitea/runner_env" = { }; # contents: TOKEN=<registration token>
+      "gitea/runner_env_website" = { }; # the same, from the website org
     })
   ];
 
@@ -51,15 +53,30 @@ in
   # Jobs run directly on the host (label ":host") as the module's unprivileged dynamic user,
   # no Docker. Nix builds go through the nix daemon's sandbox. Do not add this user to
   # trusted-users. Use `runs-on: nix-arcticbox` in workflows.
+  # A runner token only covers the owner it was created under (a repo or an org), so each org
+  # gets its own instance: `arcticbox` for sw, `website` for website (gitea.runner_env_website).
   services.gitea-actions-runner = lib.mkIf giteaRunnerEnable {
     package = pkgs.gitea-actions-runner;
+    instances.website = {
+      enable = true;
+      name = "arcticbox-website";
+      url = "https://gitea.duneo.io";
+      tokenFile = config.sops.secrets."gitea/runner_env_website".path;
+      labels = [ "nix-arcticbox:host" ];
+      hostPackages = giteaRunnerPackages;
+      settings = {
+        runner.capacity = 1; # deploys must not overlap
+        runner.timeout = "1h";
+        cache.enabled = false;
+      };
+    };
     instances.arcticbox = {
       enable = true;
       name = "arcticbox";
       url = "https://gitea.duneo.io";
       tokenFile = config.sops.secrets."gitea/runner_env".path;
       labels = [ "nix-arcticbox:host" ];
-      hostPackages = with pkgs; [ bash coreutils curl gawk gitMinimal gnused nodejs wget nix openssh ];
+      hostPackages = giteaRunnerPackages;
       settings = {
         runner.capacity = 1;
         runner.timeout = "3h";
@@ -75,6 +92,9 @@ in
   # systemd mounts a DynamicUser's state dir noexec, which breaks cargo build scripts and any
   # other binary a job builds inside the workspace.
   systemd.services.gitea-runner-arcticbox = lib.mkIf giteaRunnerEnable {
+    serviceConfig.ExecPaths = [ "/var/lib/private/gitea-runner" ];
+  };
+  systemd.services.gitea-runner-website = lib.mkIf giteaRunnerEnable {
     serviceConfig.ExecPaths = [ "/var/lib/private/gitea-runner" ];
   };
 
@@ -110,7 +130,7 @@ in
   # The first value ssh finds wins: runner jobs keep the agent they start themselves (the DUNEO
   # site deploy loads its key from a Gitea secret into one, website/site .gitea/workflows/).
   programs.ssh.extraConfig = ''
-    Match localuser gitea-runner-arcticbox
+    Match localuser gitea-runner-*
       IdentityAgent SSH_AUTH_SOCK
     Match all
     IdentityAgent ~/.bitwarden-ssh-agent.sock
